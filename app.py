@@ -1,10 +1,11 @@
-
 import os
 from datetime import date, timedelta
 
+from google import genai
+from google.genai import types
 import pandas as pd
-import requests
 import plotly.express as px
+import requests
 import streamlit as st
 
 st.set_page_config(
@@ -360,14 +361,14 @@ with chatbot:
     )
 
     api_key = st.secrets.get(
-        "OPENAI_API_KEY",
-        os.getenv("OPENAI_API_KEY", "")
+        "GEMINI_API_KEY",
+        os.getenv("GEMINI_API_KEY", "")
     )
 
     if not api_key:
 
         st.warning(
-            "The AI assistant requires an OpenAI API key. "
+            "The AI assistant requires a Gemini API key. "
             "The other application pages work without it."
         )
 
@@ -397,32 +398,45 @@ with chatbot:
 
             answer = (
                 "AI is not configured yet. "
-                "Please add your API key in Streamlit Secrets."
+                "Please add GEMINI_API_KEY in Streamlit Secrets."
             )
 
         else:
 
             try:
 
-                from openai import OpenAI
+                client = genai.Client(api_key=api_key)
 
-                client = OpenAI(api_key=api_key)
+                # Build live forecast context for Shakargarh so Gemini answers using real app data
+                forecast_context = ""
+                try:
+                    fc = get_forecast(latitude, longitude)
+                    forecast_context = (
+                        f"\nCurrent 7-day forecast for Lat {latitude}, Lon {longitude}:\n"
+                        + fc.to_string(index=False)
+                    )
+                except Exception:
+                    pass
 
-                response = client.responses.create(
-                    model="gpt-4.1-mini",
-                    instructions=(
-                        "You are Pani Bank, an agricultural "
-                        "assistant for Shakargarh farmers. "
-                        "Respond in the language of the user, "
-                        "Urdu or English. Use simple local terms. "
-                        "Never claim that this application measures "
-                        "actual field soil moisture. Explain uncertainty "
-                        "and avoid unsupported irrigation prescriptions."
+                response = client.models.generate_content(
+                    model="gemini-2.5-flash",
+                    config=types.GenerateContentConfig(
+                        system_instruction=(
+                            "You are Pani Bank, an agricultural "
+                            "assistant for Shakargarh, District Narowal farmers. "
+                            "Respond in the same language as the user, "
+                            "Urdu or English. Use simple local terms "
+                            "(بارش, درجہ حرارت, مٹی کی نمی, موسمی پانی کی طلب). "
+                            "Never claim that this application measures "
+                            "actual field soil moisture. Explain uncertainty "
+                            "and avoid unsupported irrigation prescriptions."
+                            + forecast_context
+                        )
                     ),
-                    input=question
+                    contents=question
                 )
 
-                answer = response.output_text
+                answer = response.text
 
             except Exception as error:
 
